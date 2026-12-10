@@ -7,6 +7,7 @@ All notable changes of the `spektralwerk_scpi_client` will be documented in this
 ### Changed
 
 - Replace logging in `firmware-updater` with `--quiet` and `--verbose` argument. Errors are redirected to `stderr` while information enters `stdout`.
+- Remove the `--port` argument since the Spektralwerk is only accessible on port `5025` (`scpi-raw`). Other ports are not available.
 
 ## [0.7.1] - 2026-11-06
 

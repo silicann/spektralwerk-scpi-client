@@ -90,12 +90,6 @@ def get_parsed_args(argv: list[str]) -> argparse.Namespace:
         default="192.168.0.83",
         help="IP address or hostname of the Spektralwerk Core.",
     )
-    parser.add_argument(
-        "--port",
-        default=5025,
-        type=int,
-        help="SCPI port of the Spektralwerk Core.",
-    )
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--quiet", action="store_true", help="Suppress status, progress, and action errors.")
     output.add_argument(
