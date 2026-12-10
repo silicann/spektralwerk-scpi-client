@@ -15,7 +15,7 @@ from spektralwerk_scpi_client.scpi.commands import SCPICommand
 # Maximum time to wait for a bootloader command response during normal control requests.
 BOOTLOADER_TIMEOUT = 10
 # Short timeout used while polling for bootloader availability after a reset/context switch.
-BOOTLOADER_DETECT_TIMEOUT = 1
+BOOTLOADER_DETECT_TIMEOUT = 5
 # Delay between bootloader availability probes while waiting for context switches.
 BOOTLOADER_POLL_INTERVAL = 0.5
 # Delay between SCPI availability probes while waiting for application startup.
@@ -195,7 +195,7 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
                     "Leaving bootloader context and switching to application context.",
                     detail=True,
                 )
-                time.sleep(60)
+                self.wait_for_application()
                 return
             if attempt < MAX_RETRY_ATTEMPTS:
                 time.sleep(5)
@@ -204,8 +204,7 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
                     detail=True,
                     error=True,
                 )
-            else:
-                self.report("Leaving bootloader context failed.", error=True)
+        raise SpektralwerkConnectionError(self.BOOTLOADER_IPV4, self.SPEKTRALWERK_BOOTLOADER_PORT)
 
     def reboot_from_bootloader(self) -> bool:
         """
