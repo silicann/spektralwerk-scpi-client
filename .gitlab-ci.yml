@@ -1,3 +1,9 @@
+# A daily scheduled pipeline checks for security issues.
+# To prevent running all stages, the stages not relevant for security checks are
+# excluded from being run by a rule. See `NOT RELEVANT FOR SECURITY` comment
+# Using a VARIABLE to control security stage failed. Once a better solution is available
+# this solution will be applied.
+
 default:
   image: debian:trixie-slim
 
@@ -23,6 +29,7 @@ test:unittest:
   script:
     - hatch test
   rules:
+    # NOT RELEVANT FOR SECURITY - see description at file beginning
     - if: '$CI_PIPELINE_SOURCE != "schedule"'
       when: always
 
@@ -33,6 +40,7 @@ style:typing:
   script:
     - hatch run style:typing
   rules:
+    # NOT RELEVANT FOR SECURITY - see description at file beginning
     - if: '$CI_PIPELINE_SOURCE != "schedule"'
       when: always
 
@@ -43,6 +51,7 @@ style:fmt:
   script:
     - hatch check fmt
   rules:
+    # NOT RELEVANT FOR SECURITY - see description at file beginning
     - if: '$CI_PIPELINE_SOURCE != "schedule"'
       when: always
 
@@ -54,6 +63,7 @@ style:codespell:
     - apt-get install codespell --yes
     - codespell .
   rules:
+    # NOT RELEVANT FOR SECURITY - see description at file beginning
     - if: '$CI_PIPELINE_SOURCE != "schedule"'
       when: always
 
@@ -63,6 +73,10 @@ build:whl:
     - *install_dependencies
   script:
     - hatch build
+  rules:
+    # NOT RELEVANT FOR SECURITY - see description at file beginning
+    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+      when: always
   artifacts:
     paths:
       - dist/*.whl
