@@ -38,8 +38,7 @@ installer = "uv"
 
 [tool.hatch.envs.default.scripts]
 version = 'bump-my-version bump {args}'
-firmware-updater = "python3 tools/firmware_updater/__main__.py {args}"
-spektralwerk-recovery = "python3 tools/firmware_updater/recovery.py"
+firmware-updater = "python3 -m tools.firmware_updater {args}"
 
 [tools.hatch.envs.examples]
 

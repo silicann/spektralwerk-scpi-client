@@ -35,6 +35,7 @@ REBOOT_DURATION = 80
 MAX_RETRY_ATTEMPTS = 4
 
 DEFAULT_CHUNK_SIZE = 4096
+PROGRESS_LOG_STEP = 5
 
 
 class SpektralwerkCoreBootloader(SpektralwerkCore):
@@ -335,8 +336,6 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
                 if status.get("event") == "complete" or "success" in status:
                     return status
 
-
-PROGRESS_LOG_STEP = 5
 
 
 def log_progress(sent: int, total: int, last_progress: int = -1) -> int:

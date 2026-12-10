@@ -11,7 +11,7 @@ The available actions are:
 - access bootloader context
 - access application context
 - get current firmware version
-- upload firmware-releases
+- upload firmware releases
 
 In general switching the context takes several minutes.
 Please be patient.
@@ -51,5 +51,5 @@ hatch run firmware-updater get-firmware-version
 The Spektralwerk firmware can be updated.
 
 ```sh
-hatch run firmware-updater --upload-file <FIRMWARE_FILE> update-firmware
+hatch run firmware-updater --upload-file <FIRMWARE_FILE> upload-application
 ```
