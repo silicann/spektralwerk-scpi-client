@@ -20,11 +20,17 @@ class SpektralwerkAction(enum.Enum):
     def execute(self, spektralwerk: SpektralwerkCoreBootloader, args):
         # enter and stay in bootloader context
         if self is self.ENTER_BOOTLOADER:
-            return SpektralwerkState.BOOTLOADER.switch_to_state(spektralwerk)
+            result = SpektralwerkState.BOOTLOADER.switch_to_state(spektralwerk)
+            if result:
+                spektralwerk.report("Spektralwerk is now in bootloader context.")
+            return result
 
         # enter application context
         if self is self.ENTER_APPLICATION:
-            return SpektralwerkState.APPLICATION.switch_to_state(spektralwerk)
+            result = SpektralwerkState.APPLICATION.switch_to_state(spektralwerk)
+            if result:
+                spektralwerk.report("Spektralwerk is now in application context.")
+            return result
 
         # upload new application
         if self is self.UPLOAD_APPLICATION:
