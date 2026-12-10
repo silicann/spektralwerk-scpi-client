@@ -30,9 +30,7 @@ class SpektralwerkAction(enum.Enum):
         if self is self.UPLOAD_APPLICATION:
             upload_file = args.upload_file
             if upload_file is None:
-                spektralwerk.report(
-                    "Missing '--upload-file' argument for this action.", error=True
-                )
+                spektralwerk.report("Missing '--upload-file' argument for this action.", error=True)
                 return False
             # switch to bootloader context to upload an application release
             # in bootloader context, the Spektralwerk is only reachable via default IPv4 address
@@ -56,9 +54,7 @@ class SpektralwerkAction(enum.Enum):
                     error=True,
                 )
                 return False
-            spektralwerk.report(
-                f"Current firmware version: {spektralwerk.get_firmware_version()}"
-            )
+            spektralwerk.report(f"Current firmware version: {spektralwerk.get_firmware_version()}")
             return True
 
         # resets a lost Spektralwerk to factory settings
@@ -71,14 +67,10 @@ class SpektralwerkAction(enum.Enum):
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if spektralwerk.is_bootloader_available(timeout=0.5):
-                    spektralwerk.report(
-                        "Bootloader reached; resetting to factory settings."
-                    )
+                    spektralwerk.report("Bootloader reached; resetting to factory settings.")
                     return spektralwerk.reset_to_factory_settings()
                 time.sleep(min(0.5, max(0, deadline - time.monotonic())))
-            spektralwerk.report(
-                "Bootloader was not reachable within 30 seconds.", error=True
-            )
+            spektralwerk.report("Bootloader was not reachable within 30 seconds.", error=True)
             return False
         error_msg = f"Missing implementation for action: {self}"
         raise NotImplementedError(error_msg)

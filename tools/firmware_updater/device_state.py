@@ -23,9 +23,7 @@ class SpektralwerkState(enum.Enum):
             try:
                 state = client.get_state()
                 if state is None:
-                    client.report(
-                        "Current state is unknown. Retry.", detail=True, error=True
-                    )
+                    client.report("Current state is unknown. Retry.", detail=True, error=True)
                     continue
                 break
             except SpektralwerkError:
@@ -57,9 +55,7 @@ class SpektralwerkState(enum.Enum):
 
         for attempt in range(1, 5):
             try:
-                self._switch_state_incrementally(
-                    current_state, wanted_state, spektralwerk
-                )
+                self._switch_state_incrementally(current_state, wanted_state, spektralwerk)
             except SpektralwerkConnectionError as exc:
                 raise SpektralwerkConnectionError(
                     spektralwerk._host,
@@ -83,9 +79,7 @@ class SpektralwerkState(enum.Enum):
                 )
                 return True
 
-        spektralwerk.report(
-            f"Could not reach the target state after {attempt} attempts.", error=True
-        )
+        spektralwerk.report(f"Could not reach the target state after {attempt} attempts.", error=True)
         return False
 
     @classmethod
