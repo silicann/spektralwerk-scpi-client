@@ -1,7 +1,7 @@
 import json
-import logging
 import os
 import socket
+import sys
 import time
 import typing
 
@@ -11,8 +11,6 @@ from spektralwerk_scpi_client.exceptions import (
     SpektralwerkTimeoutError,
 )
 from spektralwerk_scpi_client.scpi.commands import SCPICommand
-
-logger = logging.getLogger(__name__)
 
 # Maximum time to wait for a bootloader command response during normal control requests.
 BOOTLOADER_TIMEOUT = 10
@@ -35,7 +33,7 @@ REBOOT_DURATION = 80
 MAX_RETRY_ATTEMPTS = 4
 
 DEFAULT_CHUNK_SIZE = 4096
-PROGRESS_LOG_STEP = 5
+PROGRESS_STEP = 5
 
 
 class SpektralwerkCoreBootloader(SpektralwerkCore):
@@ -61,11 +59,33 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
     BOOTLOADER_HELP_MSG = '{"command": "help"}\n'
     BOOTLOADER_FACTORY_RESET_MSG = '{"command": "factory-reset"}\n'
 
-    def is_bootloader_available(self, timeout: float = BOOTLOADER_DETECT_TIMEOUT) -> bool:
+    def __init__(self, host: str, port: int, *, verbose: bool = False, quiet: bool = False) -> None:
+        super().__init__(host, port)
+        self.verbose = verbose
+        self.quiet = quiet
+
+    def report(
+        self,
+        message: str = "",
+        *,
+        detail: bool = False,
+        error: bool = False,
+        end: str = "\n",
+        flush: bool = False,
+    ) -> None:
+        if self.quiet or (detail and not self.verbose):
+            return
+        print(message, file=sys.stderr if error else sys.stdout, end=end, flush=flush)
+
+    def is_bootloader_available(
+        self, timeout: float = BOOTLOADER_DETECT_TIMEOUT
+    ) -> bool:
         """
         Check whether the bootloader control interface responds.
         """
-        response = self._send_to_bootloader(self.BOOTLOADER_HELP_MSG, timeout=timeout, log_errors=False)
+        response = self._send_to_bootloader(
+            self.BOOTLOADER_HELP_MSG, timeout=timeout, probe=True
+        )
         return response is not None and response.get("success") is True
 
     def get_state(self) -> typing.Literal["application", "bootloader"] | None:
@@ -85,10 +105,9 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
         if self.is_bootloader_available(timeout=BOOTLOADER_TIMEOUT):
             return self.STATE_BOOTLOADER
 
-        logger.info(
-            "Bootloader context unavailable on %s:%s",
-            self.BOOTLOADER_IPV4,
-            self.SPEKTRALWERK_BOOTLOADER_PORT,
+        self.report(
+            f"Bootloader context unavailable on {self.BOOTLOADER_IPV4}:{self.SPEKTRALWERK_BOOTLOADER_PORT}",
+            detail=True,
         )
         try:
             # SCPI interface is not available right upon boot of the Spektralwerk. Therefore some additional time is
@@ -96,11 +115,10 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
             with self.apply_temporary_timeout(30):
                 self.get_identity()
         except (SpektralwerkConnectionError, SpektralwerkTimeoutError) as exc:
-            logger.info(
-                "SCPI interface unavailable on %s:%s: %s",
-                self._host,
-                self._port,
-                exc,
+            self.report(
+                f"SCPI interface unavailable on {self._host}:{self._port}: {exc}",
+                detail=True,
+                error=True,
             )
             return None
         return self.STATE_APPLICATION
@@ -111,18 +129,19 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
         The device can reset quickly or slowly depending on network state.
         """
         deadline = time.monotonic() + timeout
-        logger.info(
-            "Waiting up to %s seconds for bootloader on %s:%s",
-            timeout,
-            self.BOOTLOADER_IPV4,
-            self.SPEKTRALWERK_BOOTLOADER_PORT,
+        self.report(
+            f"Waiting up to {timeout} seconds for bootloader on "
+            f"{self.BOOTLOADER_IPV4}:{self.SPEKTRALWERK_BOOTLOADER_PORT}",
+            detail=True,
         )
         while time.monotonic() < deadline:
             if self.is_bootloader_available():
-                logger.info("Accessed bootloader context.")
+                self.report("Accessed bootloader context.", detail=True)
                 return
             time.sleep(BOOTLOADER_POLL_INTERVAL * 5)
-        raise SpektralwerkConnectionError(self.BOOTLOADER_IPV4, self.SPEKTRALWERK_BOOTLOADER_PORT)
+        raise SpektralwerkConnectionError(
+            self.BOOTLOADER_IPV4, self.SPEKTRALWERK_BOOTLOADER_PORT
+        )
 
     def wait_for_application(self, timeout: float = REBOOT_DURATION) -> None:
         """
@@ -144,7 +163,9 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
         Check whether the SCPI application socket answers a minimal identity query.
         """
         try:
-            with socket.create_connection((self._host, self._port), timeout=APPLICATION_DETECT_TIMEOUT) as sock:
+            with socket.create_connection(
+                (self._host, self._port), timeout=APPLICATION_DETECT_TIMEOUT
+            ) as sock:
                 sock.settimeout(APPLICATION_DETECT_TIMEOUT)
                 sock.sendall(SCPI_IDENTITY_QUERY.encode("ascii"))
                 return bool(sock.recv(DEFAULT_CHUNK_SIZE))
@@ -163,12 +184,14 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
         """
         message = SCPICommand.SYSTEM_ACTION_BOOTLOADER_ENTER_COMMAND
         try:
-            logger.info("Switching to bootloader. Please be patient, this takes several seconds")
+            self.report("Switching to bootloader. This may take several seconds.")
             self._request_without_error_check(message=message)
         except (SpektralwerkTimeoutError, SpektralwerkConnectionError):
             # once the bootloader is entered, the existing connection will throw a timeout exception
             # which can be ignored.
-            logger.debug("SCPI interface unavailable while in bootloader context")
+            self.report(
+                "SCPI interface unavailable while in bootloader context.", detail=True
+            )
         self.wait_for_bootloader()
 
     def exit_bootloader(self) -> None:
@@ -178,16 +201,23 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
         for attempt in range(1, 5):
             response = self._send_to_bootloader(self.BOOTLOADER_EXIT_MSG)
             if response is not None and response.get("success"):
-                logger.debug("Leaving bootloader context and switch to application context.")
+                self.report(
+                    "Leaving bootloader context and switching to application context.",
+                    detail=True,
+                )
                 time.sleep(60)
                 return
             if attempt < MAX_RETRY_ATTEMPTS:
                 time.sleep(5)
-                logger.warning("Leaving bootloader context failed. Retry: %s", attempt)
+                self.report(
+                    f"Leaving bootloader context failed. Retry: {attempt}.",
+                    detail=True,
+                    error=True,
+                )
             else:
-                logger.error("Leaving bootloader context failed.")
+                self.report("Leaving bootloader context failed.", error=True)
 
-    def reboot_from_bootloader(self) -> None:
+    def reboot_from_bootloader(self) -> bool:
         """
         Reboot the Spektralwerk from the bootloader context
 
@@ -196,22 +226,29 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
         for attempt in range(1, 5):
             response = self._send_to_bootloader(self.BOOTLOADER_REBOOT_MSG)
             if response is not None and response.get("success"):
-                logger.info("Reboot command was successfully received.")
-                logger.info("Rebooting to application context. Please be patient, this takes several seconds.")
+                self.report("Reboot command was successfully received.", detail=True)
+                self.report(
+                    "Rebooting to application context. This may take several seconds."
+                )
                 self.wait_for_application()
-                break
+                return True
             if attempt < MAX_RETRY_ATTEMPTS:
                 time.sleep(5)
-                logger.warning("Rebooting from bootloader context failed. Retry: %s.", attempt)
+                self.report(
+                    f"Rebooting from bootloader context failed. Retry: {attempt}.",
+                    detail=True,
+                    error=True,
+                )
             else:
-                logger.error("Rebooting failed.")
+                self.report("Rebooting failed.", error=True)
+        return False
 
     def _send_to_bootloader(
         self,
         message: str,
         timeout: float = BOOTLOADER_TIMEOUT,
         *,
-        log_errors: bool = True,
+        probe: bool = False,
     ) -> dict[str, typing.Any] | None:
         """
         Send a message to the bootloader context of the Spektralwerk
@@ -228,24 +265,27 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
                 try:
                     response = sock.recv(self.FIRMWARE_CHUNK_SIZE)
                 except TimeoutError:
-                    if log_errors:
-                        logger.exception("No response received.")
+                    self.report(
+                        "No response received before the timeout.",
+                        detail=probe,
+                        error=True,
+                    )
                     return None
                 else:
                     if response:
                         return json.loads(response.decode("utf-8", errors="replace"))
-                    logger.error("Error: connection closed without response")
+                    self.report(
+                        "Connection closed without a response.",
+                        detail=probe,
+                        error=True,
+                    )
 
         except OSError as exc:
-            if log_errors:
-                logger.exception("TCP connection to bootloader failed")
-            else:
-                logger.debug(
-                    "TCP connection to bootloader at %s:%s failed: %s",
-                    self.BOOTLOADER_IPV4,
-                    self.SPEKTRALWERK_BOOTLOADER_PORT,
-                    exc,
-                )
+            self.report(
+                f"TCP connection to bootloader at {self.BOOTLOADER_IPV4}:{self.SPEKTRALWERK_BOOTLOADER_PORT} failed: {exc}",
+                detail=probe,
+                error=True,
+            )
             return {"success": False}
         return None
 
@@ -254,40 +294,45 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
         Upload firmware blob.
         """
         if firmware_blob.closed:
-            logger.error("Firmware")
+            self.report("Firmware file is closed.", error=True)
             return False
 
         try:
             firmware_blob.seek(0)
             total_size = os.fstat(firmware_blob.fileno()).st_size
 
-            with socket.create_connection((self.BOOTLOADER_IPV4, self.SPEKTRALWERK_FIRMWARE_UPLOAD_PORT)) as sock:
+            with socket.create_connection(
+                (self.BOOTLOADER_IPV4, self.SPEKTRALWERK_FIRMWARE_UPLOAD_PORT)
+            ) as sock:
                 sock.settimeout(UPLOAD_RESPONSE_TIMEOUT)
                 sent = 0
                 last_progress = -1
-                while chunk := firmware_blob.read(self.FIRMWARE_CHUNK_SIZE):
-                    sock.sendall(chunk)
-                    sent += len(chunk)
-
-                    last_progress = log_progress(sent, total_size, last_progress)
+                try:
+                    while chunk := firmware_blob.read(self.FIRMWARE_CHUNK_SIZE):
+                        sock.sendall(chunk)
+                        sent += len(chunk)
+                        last_progress = self._print_progress(
+                            sent, total_size, last_progress
+                        )
+                finally:
+                    if sent:
+                        self.report(flush=True)
 
                 response = self.wait_for_upload_response(sock)
                 if response is not None:
                     if response.get("success") is True:
-                        logger.info("Upload complete")
+                        self.report("Upload complete")
                         return True
-                    logger.error("Firmware upload failed: %s", response)
+                    self.report(f"Firmware upload failed: {response}", error=True)
                     return False
 
-            logger.info("Upload complete without bootloader status response")
+            self.report("Upload complete without a bootloader status response.")
 
-        except (ConnectionError, TimeoutError):
-            # Catches Refused, Reset, Aborted, and network timeouts
-            logger.exception("Network error during firmware upload: %s")
+        except (ConnectionError, TimeoutError) as exc:
+            self.report(f"Network error during firmware upload: {exc}", error=True)
             return False
-        except OSError:
-            # Catches local fstat/read failures or unresolved host errors
-            logger.exception("Local file or system error: %s")
+        except OSError as exc:
+            self.report(f"Local file or system error: {exc}", error=True)
             return False
         else:
             return True
@@ -311,7 +356,9 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
 
         return bool(response is not None and response.get("success") is True)
 
-    def wait_for_upload_response(self, sock: socket.socket) -> dict[str, typing.Any] | None:
+    def wait_for_upload_response(
+        self, sock: socket.socket
+    ) -> dict[str, typing.Any] | None:
         received_buffer = ""
         while True:
             try:
@@ -331,24 +378,25 @@ class SpektralwerkCoreBootloader(SpektralwerkCore):
                 try:
                     status = json.loads(line)
                 except json.JSONDecodeError:
-                    logger.warning("Ignoring invalid upload response: %s", line)
+                    self.report(
+                        f"Ignoring invalid upload response: {line}",
+                        detail=True,
+                        error=True,
+                    )
                     continue
                 if status.get("event") == "complete" or "success" in status:
                     return status
 
+    def _print_progress(self, sent: int, total: int, last_progress: int) -> int:
+        percent = 100.0 if total == 0 else min(sent / total * 100, 100.0)
+        progress = int(percent // PROGRESS_STEP) * PROGRESS_STEP
 
+        if sent < total and progress <= last_progress:
+            return last_progress
 
-def log_progress(sent: int, total: int, last_progress: int = -1) -> int:
-    percent = 100.0 if total == 0 else min(sent / total * 100, 100.0)
-    progress = int(percent // PROGRESS_LOG_STEP) * PROGRESS_LOG_STEP
-
-    if sent < total and progress <= last_progress:
-        return last_progress
-
-    logger.info(
-        "Firmware upload progress: %.1f%% (%d/%d bytes)",
-        percent,
-        sent,
-        total,
-    )
-    return progress
+        self.report(
+            f"\rFirmware upload progress: {percent:.1f}% ({sent}/{total} bytes)",
+            end="",
+            flush=True,
+        )
+        return progress

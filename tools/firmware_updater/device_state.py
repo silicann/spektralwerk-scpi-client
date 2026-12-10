@@ -1,5 +1,4 @@
 import enum
-import logging
 
 from spektralwerk_scpi_client.exceptions import (
     SpektralwerkConnectionError,
@@ -8,8 +7,6 @@ from spektralwerk_scpi_client.exceptions import (
 from tools.firmware_updater.spektralwerk_core_bootloader import (
     SpektralwerkCoreBootloader,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class SpektralwerkState(enum.Enum):
@@ -26,7 +23,9 @@ class SpektralwerkState(enum.Enum):
             try:
                 state = client.get_state()
                 if state is None:
-                    logger.debug("Current state is unknown. Retry.")
+                    client.report(
+                        "Current state is unknown. Retry.", detail=True, error=True
+                    )
                     continue
                 break
             except SpektralwerkError:
@@ -39,21 +38,18 @@ class SpektralwerkState(enum.Enum):
             client.STATE_APPLICATION: cls.APPLICATION,
             None: cls.UNKNOWN,
         }[state]
-        logger.info("Current Spektralwerk state is: %s", response)
+        client.report(f"Current Spektralwerk state is: {response.value}", detail=True)
         return response
 
     def switch_to_state(self, spektralwerk: SpektralwerkCoreBootloader):
-        try:
-            current_state = self.get_current_state(spektralwerk)
-        except SpektralwerkConnectionError:
-            logger.exception("%s")
+        current_state = self.get_current_state(spektralwerk)
         original_state = current_state
         wanted_state = self
 
         if current_state is SpektralwerkState.UNKNOWN:
-            logger.exception(
-                "Cannot switch to %s because the current device state is unknown.",
-                wanted_state,
+            spektralwerk.report(
+                f"Cannot switch to {wanted_state.value} because the current device state is unknown.",
+                error=True,
             )
             return False
         if current_state is wanted_state:
@@ -61,30 +57,35 @@ class SpektralwerkState(enum.Enum):
 
         for attempt in range(1, 5):
             try:
-                self._switch_state_incrementally(current_state, wanted_state, spektralwerk)
+                self._switch_state_incrementally(
+                    current_state, wanted_state, spektralwerk
+                )
             except SpektralwerkConnectionError as exc:
                 raise SpektralwerkConnectionError(
-                    spektralwerk._host,  # noqa SLF001
-                    spektralwerk._port,  # noqa SLF001
+                    spektralwerk._host,
+                    spektralwerk._port,
                 ) from exc
             # enter_bootloader() already waits for a successful bootloader response.
             # An immediate second connection can fail while the device is settling.
             if original_state is self.APPLICATION and wanted_state is self.BOOTLOADER:
-                logger.info("Switched from state %s to %s", original_state, wanted_state)
+                spektralwerk.report(
+                    f"Switched from {original_state.value} to {wanted_state.value}.",
+                    detail=True,
+                )
                 return True
 
             current_state = self.get_current_state(spektralwerk)
 
             if current_state is wanted_state:
-                logger.info(
-                    "Switched from state '%s' to '%s' in %d steps",
-                    original_state,
-                    wanted_state,
-                    attempt,
+                spektralwerk.report(
+                    f"Switched from {original_state.value} to {wanted_state.value} in {attempt} steps.",
+                    detail=True,
                 )
                 return True
 
-        logger.error("Giving up to reach target state after %d attempts", attempt)
+        spektralwerk.report(
+            f"Could not reach the target state after {attempt} attempts.", error=True
+        )
         return False
 
     @classmethod
@@ -94,7 +95,10 @@ class SpektralwerkState(enum.Enum):
         target_state: "SpektralwerkState",
         spektralwerk: SpektralwerkCoreBootloader,
     ):
-        logger.debug("Trying to switch state from '%s' to '%s'", current_state, target_state)
+        spektralwerk.report(
+            f"Trying to switch from {current_state.value} to {target_state.value}.",
+            detail=True,
+        )
         if current_state is cls.APPLICATION:
             if target_state is cls.BOOTLOADER:
                 # switch from application state to bootloader state

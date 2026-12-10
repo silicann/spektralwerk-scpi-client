@@ -2,6 +2,12 @@
 
 All notable changes of the `spektralwerk_scpi_client` will be documented in this file
 
+## [unreleased] - ...
+
+### Changed
+
+- Replace logging in `firmware-updater` with `--quiet` and `--verbose` argument. Errors are redirected to `stderr` while information enters `stdout`.
+
 ## [0.7.1] - 2026-11-06
 
 ### Changed

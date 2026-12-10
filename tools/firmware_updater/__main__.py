@@ -1,15 +1,13 @@
 import argparse
 import enum
-import logging
+import sys
 import time
 
-from spektralwerk_scpi_client.exceptions import SpektralwerkConnectionError
+from spektralwerk_scpi_client.exceptions import SpektralwerkError
 from tools.firmware_updater.device_state import SpektralwerkState
 from tools.firmware_updater.spektralwerk_core_bootloader import (
     SpektralwerkCoreBootloader,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class SpektralwerkAction(enum.Enum):
@@ -32,48 +30,62 @@ class SpektralwerkAction(enum.Enum):
         if self is self.UPLOAD_APPLICATION:
             upload_file = args.upload_file
             if upload_file is None:
-                logger.error("Missing '--upload-file' argument for this action.")
+                spektralwerk.report(
+                    "Missing '--upload-file' argument for this action.", error=True
+                )
                 return False
             # switch to bootloader context to upload an application release
             # in bootloader context, the Spektralwerk is only reachable via default IPv4 address
             # 192.168.0.83.
             if not SpektralwerkState.BOOTLOADER.switch_to_state(spektralwerk):
-                logger.error("Failed to enter bootloader state before uploading firmware.")
+                spektralwerk.report(
+                    "Failed to enter bootloader state before uploading firmware.",
+                    error=True,
+                )
                 return False
             if not spektralwerk.upload_firmware(upload_file):
                 return False
-            spektralwerk.reboot_from_bootloader()
-            return True
+            return spektralwerk.reboot_from_bootloader()
 
-        # get the current firmware version
+        # get the current firmware version using SCPI interface
+        # switch to application context if necessary.
         if self is self.FIRMWARE_VERSION:
             if not SpektralwerkState.APPLICATION.switch_to_state(spektralwerk):
-                logger.error("Failed to enter application context before requesting the firmware version.")
+                spektralwerk.report(
+                    "Failed to enter application context before requesting the firmware version.",
+                    error=True,
+                )
                 return False
-            logger.info("Current firmware version: %s", spektralwerk.get_firmware_version())
+            spektralwerk.report(
+                f"Current firmware version: {spektralwerk.get_firmware_version()}"
+            )
             return True
 
         # resets a lost Spektralwerk to factory settings
+        # the Spektralwerk must be rebooted while the script runs
         if self is self.EMERGENCY_RESET:
-            logger.info(
-                "Waiting 30 seconds for bootloader at %s. Ensure this host can access "
-                "192.168.0.0/24, then disconnect and reconnect the device power (PoE).",
-                spektralwerk.BOOTLOADER_IPV4,
+            spektralwerk.report(
+                f"Waiting 30 seconds for bootloader at {spektralwerk.BOOTLOADER_IPV4}. Ensure this host can access "
+                "192.168.0.0/24, then disconnect and reconnect the device power (PoE)."
             )
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if spektralwerk.is_bootloader_available(timeout=0.5):
-                    logger.info("Bootloader reached; resetting to factory settings.")
+                    spektralwerk.report(
+                        "Bootloader reached; resetting to factory settings."
+                    )
                     return spektralwerk.reset_to_factory_settings()
                 time.sleep(min(0.5, max(0, deadline - time.monotonic())))
-            logger.error("Bootloader was not reachable within 30 seconds.")
+            spektralwerk.report(
+                "Bootloader was not reachable within 30 seconds.", error=True
+            )
             return False
         error_msg = f"Missing implementation for action: {self}"
         raise NotImplementedError(error_msg)
 
 
-def get_parsed_args():
-    parser = argparse.ArgumentParser()
+def get_parsed_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(allow_abbrev=False)
 
     parser.add_argument(
         "--host",
@@ -86,11 +98,12 @@ def get_parsed_args():
         type=int,
         help="SCPI port of the Spektralwerk Core.",
     )
-    parser.add_argument(
-        "--log-level",
-        default="warning",
-        choices={key.lower() for key in logging.getLevelNamesMapping()},
-        help="Wanted log level for output",
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--quiet", action="store_true", help="Suppress status, progress, and action errors.")
+    output.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Show detailed diagnostics as well as normal output.",
     )
     parser.add_argument(
         "--upload-file",
@@ -102,27 +115,25 @@ def get_parsed_args():
         choices={item.value for item in SpektralwerkAction},
     )
 
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def main():
-    args = get_parsed_args()
-    log_level = logging.getLevelNamesMapping()[args.log_level.upper()]
-    logging.basicConfig(
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-        level=log_level,
-    )
-
-    spektralwerk = SpektralwerkCoreBootloader(host=args.host, port=args.port)
+def run(argv: list[str]) -> int:
+    args = get_parsed_args(argv)
+    spektralwerk = SpektralwerkCoreBootloader(host=args.host, port=5025, verbose=args.verbose, quiet=args.quiet)
     action = SpektralwerkAction(args.action)
     try:
-        action.execute(spektralwerk, args)
-    except SpektralwerkConnectionError:
-        logger.exception("%s")
+        return 0 if action.execute(spektralwerk, args) else 1
+    except SpektralwerkError as exc:
+        spektralwerk.report(str(exc), error=True)
         return 1
     except KeyboardInterrupt:
-        pass
+        return 130
+
+
+def main() -> int:
+    return run(sys.argv[1:])
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

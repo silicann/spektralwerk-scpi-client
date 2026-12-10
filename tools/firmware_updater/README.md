@@ -12,11 +12,15 @@ The available actions are:
 - access application context
 - get current firmware version
 - upload firmware releases
+- reset a lost device to factory settings
 
-In general switching the context takes several minutes.
-Please be patient.
+Use `--quiet` to suppress status messages, upload progress, and action errors, or
+`--verbose` to see detailed diagnostics in addition to normal output. The flags
+are mutually exclusive. Errors go to stderr; status and progress go to stdout.
+In quiet mode, command-line help and argument errors are still displayed, and the
+exit status still indicates success or failure.
 
-Additional help can be obtained from `hatch run firmware-updater --help`
+Additional help can be obtained from `hatch run firmware-updater --help`.
 
 ### Access Bootloader Context
 
