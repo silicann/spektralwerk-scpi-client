@@ -2,7 +2,7 @@
 
 All notable changes of the `spektralwerk_scpi_client` will be documented in this file
 
-## [unreleased] - ...
+## [0.7.2] - 2026-12-17
 
 ### Changed
 
